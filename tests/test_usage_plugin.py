@@ -54,6 +54,86 @@ class ResetAndRemaining(unittest.TestCase):
         with self.assertRaises(ValueError): plugins.cell({'bars':[{'label':'5h','percent':20,'reset':-5}]})
 
 
+class LiveProviderUsage(unittest.TestCase):
+    def test_live_codex_snapshot_supports_windows_with_explicit_durations(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'codex-live.json'
+            p.write_text(json.dumps({'captured_at':2000,'rate_limits':{
+                'primary':{'used_percent':15,'window_minutes':300,'resets_at':2500},
+                'secondary':{'used_percent':14,'window_minutes':10080,'resets_at':9000}}}))
+            result=usage.read_source({'path':str(p),'format':'codex-live','account':'Codex account'},2100)
+            self.assertEqual([(b['label'],b['percent'],b['remaining']) for b in result['bars']],
+                             [('5h',15,85),('7d',14,86)])
+            self.assertEqual(result['text'],'Updated 1m ago')
+            self.assertIn('Codex account',result['title'])
+
+    def test_live_claude_snapshot_shows_five_hour_and_week_windows(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'claude-live.json'
+            p.write_text(json.dumps({'captured_at':2000,'rate_limits':{
+                'five_hour':{'used_percentage':15,'resets_at':2500},
+                'seven_day':{'used_percentage':14,'resets_at':9000}}}))
+            result=usage.read_source({'path':str(p),'format':'claude-live','account':'Claude account'},2100)
+            self.assertEqual([(b['label'],b['percent'],b['remaining']) for b in result['bars']],
+                             [('5h',15,85),('7d',14,86)])
+
+
+    def test_refresh_queries_both_providers_no_more_than_once_per_interval(self):
+        from agentsmon import usage_sources as src
+        import io,os
+        from unittest.mock import patch
+        calls=[]
+        def fetcher(name):
+            def run(now=None):
+                calls.append((name,now))
+                return {'captured_at':now,'rate_limits':{}}
+            return run
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'XDG_STATE_HOME':d,'AGENTSMON_STATE':d+'/agentsmon'}):
+            self.assertEqual(src.refresh_usage(now=1000,out=io.StringIO(),codex_fetch=fetcher('codex'),claude_fetch=fetcher('claude')),0)
+            self.assertEqual(len(calls),2)
+            calls.clear()
+            src.refresh_usage(now=1500,out=io.StringIO(),codex_fetch=fetcher('codex'),claude_fetch=fetcher('claude'))
+            self.assertEqual({name for name,_ in calls},{'codex'})
+            calls.clear()
+            src.refresh_usage(now=1900,out=io.StringIO(),codex_fetch=fetcher('codex'),claude_fetch=fetcher('claude'))
+            self.assertEqual({name for name,_ in calls},{'codex','claude'})
+            state=json.loads((Path(d)/'agentsmon/usage/poll-state.json').read_text())
+            self.assertEqual(state,{'codex':1900,'claude':1900})
+
+    def test_live_claude_snapshot_uses_existing_token_and_normalizes_windows(self):
+        from agentsmon import usage_sources as src
+        from unittest.mock import patch
+        import os
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'XDG_STATE_HOME':d,'AGENTSMON_STATE':d+'/agentsmon'}):
+            credentials=Path(d)/'credentials.json'
+            credentials.write_text(json.dumps({'claudeAiOauth':{'accessToken':'private-token','expiresAt':3_000_000}}))
+            class Response:
+                def __enter__(self): return self
+                def __exit__(self,*args): return False
+                def read(self,n): return json.dumps({'five_hour':{'utilization':15,'resets_at':'2030-01-01T00:00:00Z'},'seven_day':{'utilization':14,'resets_at':'2030-01-07T00:00:00Z'}}).encode()
+            requests=[]
+            def opener(req,timeout): requests.append((req,timeout)); return Response()
+            snap=src.claude_usage_snapshot(credentials,now=2000,opener=opener)
+            self.assertEqual(snap['rate_limits']['five_hour']['used_percentage'],15)
+            self.assertNotIn('private-token',json.dumps(snap))
+            self.assertIn('Bearer private-token',requests[0][0].get_header('Authorization'))
+
+
+    def test_live_account_snapshots_precede_per_session_history(self):
+        from agentsmon import usage_sources as src
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'AGENTSMON_STATE':d,'XDG_STATE_HOME':d}):
+            root=Path(d)/'usage'; root.mkdir(parents=True)
+            (root/'codex-live.json').write_text('{}')
+            (root/'claude-live.json').write_text('{}')
+            agents=[{'name':'cx','kind':'codex','session_id':'019a0000-1111-2222-3333-444455556666'},
+                    {'name':'cl','kind':'claude-code','session_id':'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'}]
+            sources=src.discover(agents,{})
+            self.assertEqual(sources['cx']['format'],'codex-live')
+            self.assertEqual(sources['cl']['format'],'claude-live')
+
+
 class GeminiQuota(unittest.TestCase):
     def test_buckets_become_used_bars_with_preferred_model_first(self):
         with tempfile.TemporaryDirectory() as d:
@@ -78,7 +158,7 @@ class GeminiQuota(unittest.TestCase):
                 calls.append((method,token,body))
                 return {'cloudaicompanionProject':'proj-1'} if method=='loadCodeAssist' else \
                        {'buckets':[{'modelId':'gemini-2.5-pro','remainingFraction':0.5,'resetTime':'2030-01-01T00:00:00Z'}]}
-            with patch.dict(os.environ,{'XDG_STATE_HOME':d}):
+            with patch.dict(os.environ,{'XDG_STATE_HOME':d,'AGENTSMON_STATE':d+'/agentsmon'}):
                 creds.write_text(json.dumps({'access_token':'tok','expiry_date':(time.time()-5)*1000}))
                 self.assertEqual(src.gemini_refresh(creds,io.StringIO(),post=post),2)   # expired: no request
                 self.assertEqual(calls,[])
@@ -96,7 +176,7 @@ class AutoDiscovery(unittest.TestCase):
         import io, os
         from unittest.mock import patch
         sid_codex='019a0000-1111-2222-3333-444455556666'; sid_claude='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'XDG_STATE_HOME':d,'CODEX_HOME':d+'/codex'}):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'XDG_STATE_HOME':d,'CODEX_HOME':d+'/codex','AGENTSMON_STATE':d+'/agentsmon'}):
             day=Path(d)/'codex/sessions/2026/11/18'; day.mkdir(parents=True)
             (day/f'rollout-2026-11-18T10-00-00-{sid_codex}.jsonl').write_text(json.dumps({'timestamp':'2026-11-18T10:00:00Z',
                 'payload':{'rate_limits':{'primary':{'used_percent':40,'window_minutes':300,'resets_at':time.time()+900}}}})+'\n')
@@ -112,9 +192,11 @@ class AutoDiscovery(unittest.TestCase):
                     {'name':'gm','kind':'gemini-cli','session_id':None}]
             result=usage.collect({'agents':agents},{'auto':True,'sources':{}})
             cells={p['row_id']:p['cells']['limits'] for p in result['patches']}
-            self.assertEqual(set(cells),{'cx','cl'})     # no snapshot → no guess from another session
+            self.assertEqual(set(cells),{'cx','cl','cl2','evil','gm'})
             self.assertEqual(cells['cx']['bars'][0]['remaining'],60)
             self.assertEqual(cells['cl']['bars'][0]['percent'],12)
+            self.assertEqual(cells['cl2']['text'],'No usage source')
+            self.assertEqual(cells['gm']['text'],'No usage source')
             # Explicit mapping still wins over discovery.
             result=usage.collect({'agents':agents},{'auto':True,'sources':{'cl':{'path':d+'/missing','format':'claude-statusline'}}})
             self.assertEqual({p['row_id']:p['cells']['limits'].get('text') for p in result['patches']}['cl'],'Unavailable')

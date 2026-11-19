@@ -63,11 +63,11 @@ AGENT_TABLE = r"""
     <div class="agent-table-wrap rounded-lg border border-slate-200 bg-white overflow-x-auto">
       <table class="agent-table w-full text-sm" style="table-layout:fixed;min-width:680px"><colgroup><col style="width:21%"><col style="width:13%"><col style="width:32%"><col style="width:12%"><col style="width:14%"><col style="width:8%"></colgroup><thead>
         <tr class="text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+          <th aria-label="Status" class="text-center font-medium px-1 py-2"><span class="sr-only">Status</span></th>
           <th class="text-left font-medium px-2 py-2">Agent</th>
           <th class="text-left font-medium px-2 py-2">Model</th>
           <th class="text-left font-medium px-2 py-2">Session ID / Port</th>
-          <th class="text-left font-medium px-2 py-2">Started</th>
-          <th class="text-left font-medium px-2 py-2">Status</th>
+          <th class="text-left font-medium px-2 py-2">Runtime</th>
           <th class="text-right font-medium px-2 py-2"></th>
         </tr></thead>
         <tbody class="agent-rows"><tr><td colspan="6" class="px-3 py-3 text-slate-400">loading…</td></tr></tbody>
@@ -93,16 +93,15 @@ PAGE = r"""<!DOCTYPE html><html lang="en"><head>
   .agent-table{width:100%!important;min-width:0!important;table-layout:auto!important}
   .agent-table colgroup,.agent-table thead{display:none}
   .agent-table tbody{display:block;width:100%}
-  .agent-table tbody tr.agent-row{display:grid;width:100%;box-sizing:border-box;grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1fr) auto;grid-template-areas:"agent model status actions" "session session usage usage";gap:3px 2px;padding:6px 0;border-bottom:1px solid #f1f5f9}
+  .agent-table tbody tr.agent-row{display:grid;width:100%;box-sizing:border-box;grid-template-columns:22px minmax(0,1.1fr) minmax(0,.9fr) auto;grid-template-areas:"status agent model actions" "session session session session" "usage usage usage usage";gap:3px 5px;padding:8px 0;border-bottom:1px solid #f1f5f9}
   .agent-table tbody tr.agent-row>td{display:block;width:auto;min-width:0;padding:4px 3px;overflow:hidden}
   .agent-cell-agent{grid-area:agent}.agent-cell-model{grid-area:model}.agent-cell-session{grid-area:session}.agent-cell-status{grid-area:status}.agent-cell-actions{grid-area:actions}
   .agent-cell-started{display:none!important}.agent-cell-plugin:not(.agent-cell-usage){display:none!important}
-  .agent-cell-usage{grid-area:usage;border-left:1px solid #e2e8f0;padding-left:7px!important;overflow:visible!important}
+  .agent-cell-usage{grid-area:usage;border-left:0;border-top:1px solid #e2e8f0;margin-top:2px;padding:7px 6px 4px!important;overflow:visible!important}
+  .agent-cell-usage:before{content:"Usage";display:block;margin-bottom:5px;color:#64748b;font-size:10px;font-weight:600;letter-spacing:.02em}
   .agent-cell-agent{white-space:normal!important}.agent-cell-agent .agent-age{display:block;font-size:10px;font-weight:400;color:#94a3b8;line-height:1.2}
   .agent-cell-model>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agent-cell-session .sid{max-width:100%;white-space:nowrap;min-height:28px;display:flex;align-items:center}
-  .agent-cell-status .inline-flex{white-space:normal!important;gap:4px!important;font-size:11px}
-  .agent-cell-status .flex-col{min-width:0;overflow-wrap:anywhere}
   .agent-cell-actions{padding-left:0!important;padding-right:2px!important}
   .usage-cell-content{display:block;min-width:0}.usage-bar-label{white-space:normal!important;overflow-wrap:anywhere;font-size:10px;line-height:1.25}.usage-bar-track{margin-top:2px}
   .usage-resets summary{min-height:30px;padding-top:7px;padding-bottom:7px}
@@ -279,12 +278,13 @@ function renderCell(cell,resetKey=""){
   }
   return `<span class="usage-cell-content ${tones[cell.tone]||''}" title="${esc(cell.title)}">${esc(cell.text)}</span>`+bars+resetDetails;
 }
+const isUsageColumn=c=>c.id==="limits"||c.id.endsWith(":limits");
 function renderColumns(root,columns){
   const table=q(root,"table"), head=q(root,"thead tr");
   head.querySelectorAll(".plugin-column").forEach(n=>n.remove());
-  columns.forEach(c=>{const th=document.createElement("th");th.className="plugin-column agent-cell-plugin text-left font-medium px-2 py-2"+(c.id==="limits"?" agent-cell-usage":"");th.textContent=c.title;head.insertBefore(th,head.lastElementChild);});
-  const widths=[170,105,260,97,113,...columns.map(()=>100),65];
-  q(root,"colgroup").innerHTML=columns.length?widths.map(w=>`<col style="width:${w}px">`).join(''):'<col style="width:21%"><col style="width:13%"><col style="width:32%"><col style="width:12%"><col style="width:14%"><col style="width:8%">';
+  columns.forEach(c=>{const th=document.createElement("th");th.className="plugin-column agent-cell-plugin text-left font-medium px-2 py-2"+(isUsageColumn(c)?" agent-cell-usage":"");th.textContent=c.title;head.insertBefore(th,head.lastElementChild);});
+  const widths=[28,170,105,260,100,...columns.map(()=>100),65];
+  q(root,"colgroup").innerHTML=columns.length?widths.map(w=>`<col style="width:${w}px">`).join(''):'<col style="width:4%"><col style="width:22%"><col style="width:14%"><col style="width:34%"><col style="width:16%"><col style="width:10%">';
   table.style.minWidth=(columns.length?810+columns.length*100:680)+"px";
 }
 function renderActions(a,table){
@@ -333,7 +333,6 @@ function renderAgents(root, agents, summary=null, columns=[]){
     const statusTxt=a.status||(ok?"Running":"Idle");
     const statusTip=[a.status_detail||a.status,
       ok&&a.latency_ms!=null?`latency ${fmtLat(a.latency_ms)}`:""].filter(Boolean).join(" · ");
-    const stCls=a.needs_login?"text-amber-600":(ok?"text-slate-600":"text-slate-400");
     const tr=document.createElement("tr"); tr.className="agent-row border-b border-slate-100 last:border-0";
     const nameBg=NAME_BG[a.name_color];
     const nameInner=nameBg?`<span class="inline-block rounded px-1.5 py-0.5 ${nameBg}">${esc(a.name)}</span>`:esc(a.name);
@@ -348,12 +347,12 @@ function renderAgents(root, agents, summary=null, columns=[]){
     const tg=a.telegram_url?` <a href="${esc(a.telegram_url)}" target="_blank" rel="noopener" title="Open @${esc(a.telegram_bot)} in Telegram" class="inline-flex align-middle ml-1 hover:opacity-70"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="#229ED9"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.27 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a>`:"";
     const recovery=a.restart_warning?`<br><span class="text-[11px] text-amber-600" title="${esc(a.restart_warning)}">⚠ Fresh conversation</span>`:"";
     tr.innerHTML=
-      `<td class="agent-cell-agent px-2 py-1.5 font-medium text-slate-700 whitespace-nowrap">${nameCell}${tg}${recovery}<span class="agent-age">${a.age!=null?"ago "+fmtDuration(a.age):""}</span></td>`+
+      `<td class="agent-cell-status px-1 py-1.5 text-center" title="${esc(statusTip)}"><span role="img" aria-label="${esc(statusTxt)}" class="inline-block h-2.5 w-2.5 rounded-full ${dot} align-middle"></span></td>`+
+      `<td class="agent-cell-agent px-2 py-1.5 font-medium text-slate-700 whitespace-nowrap">${nameCell}${tg}${recovery}<span class="agent-age">${a.age!=null?fmtDuration(a.age):""}</span></td>`+
       `<td class="agent-cell-model px-2 py-1.5 whitespace-nowrap"><span title="${esc(a.account?'Account: '+a.account:a.label)}" class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${tcls}">${esc(a.label)}</span>${a.metadata_error?'<br><span class="text-[11px] text-amber-600">Incomplete data</span>':""}</td>`+
       `<td class="agent-cell-session px-2 py-1.5">${sid}</td>`+
-      `<td class="agent-cell-started px-2 py-1.5 text-slate-500 text-xs whitespace-nowrap" title="${esc(a.status_detail||'')}">${a.age!=null?"ago "+fmtDuration(a.age):"–"}</td>`+
-      `<td class="agent-cell-status px-2 py-1.5" title="${esc(statusTip)}"><span class="inline-flex items-center gap-1.5 whitespace-nowrap ${stCls}"><span class="h-2 w-2 rounded-full ${dot} shrink-0"></span><span class="flex flex-col">${esc(statusTxt)}</span></span></td>`+
-      columns.map(c=>`<td class="agent-cell-plugin ${c.id==="limits"?"agent-cell-usage":""} px-2 py-1.5 text-xs">${renderCell((a.cells||{})[c.id],a.name+":"+c.id)}</td>`).join("")+
+      `<td class="agent-cell-started px-2 py-1.5 text-slate-500 text-xs whitespace-nowrap" title="running for ${esc(fmtDuration(a.age))}">${a.age!=null?fmtDuration(a.age):"–"}</td>`+
+      columns.map(c=>`<td class="agent-cell-plugin ${isUsageColumn(c)?"agent-cell-usage":""} px-2 py-1.5 text-xs">${renderCell((a.cells||{})[c.id],a.name+":"+c.id)}</td>`).join("")+
       `<td class="agent-cell-actions px-2 py-1.5 text-right whitespace-nowrap">${renderActions(a, root.dataset.svc)}</td>`;
     tb.appendChild(tr);
   });

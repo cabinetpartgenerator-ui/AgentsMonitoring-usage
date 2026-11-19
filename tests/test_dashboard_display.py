@@ -427,8 +427,19 @@ class AttachHintsAreQuoted(unittest.TestCase):
 class MobileDashboard(unittest.TestCase):
     def test_agent_rows_reflow_to_two_lines_without_horizontal_scrolling(self):
         self.assertIn('@media (max-width: 640px)', dashboard.PAGE)
-        self.assertIn('grid-template-areas:"agent model status actions" "session session usage usage"', dashboard.PAGE)
+        self.assertIn('grid-template-areas:"status agent model actions" "session session session session" "usage usage usage usage"', dashboard.PAGE)
         self.assertIn('.agent-cell-usage', dashboard.PAGE)
+
+    def test_mobile_agent_card_prioritizes_status_and_gives_usage_full_width(self):
+        self.assertIn('grid-template-areas:"status agent model actions" "session session session session" "usage usage usage usage"', dashboard.PAGE)
+        self.assertIn('Runtime', dashboard.PAGE)
+        self.assertIn('role="img" aria-label="${esc(statusTxt)}"', dashboard.PAGE)
+        self.assertNotIn('>Started</th>', dashboard.PAGE)
+        self.assertNotIn('"ago "+fmtDuration(a.age)', dashboard.PAGE)
+
+    def test_namespaced_usage_column_is_not_hidden_on_mobile(self):
+        self.assertIn('const isUsageColumn=c=>c.id==="limits"||c.id.endsWith(":limits")', dashboard.PAGE)
+        self.assertEqual(dashboard.PAGE.count('isUsageColumn(c)'), 2)
 
     def test_session_id_is_short_on_screen_and_copy_uses_full_id(self):
         self.assertIn('shortSessionId(a.session_id)', dashboard.PAGE)

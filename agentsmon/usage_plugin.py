@@ -17,7 +17,7 @@ import time
 from . import usage_sources
 
 MAX_BYTES = 2_000_000
-STALE_SECONDS = 600
+STALE_SECONDS = 1200
 
 
 def epoch(value):
@@ -90,10 +90,14 @@ def read_source(spec, now, prefer=None):
     kind=spec['format']
     raw=_read(path,tail=kind=='codex-rollout')
     stamp=path.stat().st_mtime
-    if kind=='codex-rollout':
-        data,when=_codex_limits(raw); stamp=when or stamp
+    if kind in ('codex-rollout','codex-live'):
+        if kind=='codex-live':
+            snap=json.loads(raw); data=snap.get('rate_limits') or {}
+            stamp=epoch(snap.get('captured_at')) or stamp
+        else:
+            data,when=_codex_limits(raw); stamp=when or stamp
         pairs=[('5h','primary','used_percent','resets_at'),('7d','secondary','used_percent','resets_at')]
-    elif kind=='claude-statusline':
+    elif kind in ('claude-statusline','claude-live'):
         snap=json.loads(raw)
         data=snap.get('rate_limits') or {}
         stamp=epoch(snap.get('captured_at')) or stamp
@@ -125,7 +129,9 @@ def read_source(spec, now, prefer=None):
     stale=now-stamp>STALE_SECONDS or stamp>now+30
     worst=max(b['percent'] for b in bars)
     tone='muted' if stale else 'error' if worst>=90 else 'warning' if worst>=70 else 'ok'
-    return {'text':'Cached' if stale else '', 'tone':tone, 'bars':bars,
+    age=max(0,int(now-stamp))
+    age_text=('just now' if age<60 else f'{age//86400}d ago' if age>=86400 else f'{age//3600}h ago' if age>=3600 else f'{age//60}m ago')
+    return {'text':f'Updated {age_text}', 'tone':tone, 'bars':bars,
             'title':f"{spec.get('account','Explicit source')} · {kind} · "
                     f"{datetime.fromtimestamp(stamp).astimezone().isoformat(timespec='seconds')}"}
 
@@ -145,4 +151,12 @@ def collect(context,settings):
         try: value=read_source(source,now,prefer)
         except Exception: value={'text':'Unavailable','tone':'muted','title':'Usage source unavailable; account not inferred'}
         patches.append({'row_id':identity,'cells':{'limits':value}})
+    # Render an explicit status for every agent row. Without this, mobile's Usage
+    # grid area is present but blank, which looks like the column failed to load.
+    covered={p['row_id'] for p in patches}
+    for identity,agent in agents.items():
+        if identity not in covered:
+            patches.append({'row_id':identity,'cells':{'limits':{
+                'text':'No usage source','tone':'muted',
+                'title':f"No supported usage snapshot for {agent.get('label') or agent.get('kind') or 'this agent'}; no quota was inferred"}}})
     return {'columns':[{'id':'limits','title':'Usage'}],'patches':patches}
