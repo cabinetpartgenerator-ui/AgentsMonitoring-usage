@@ -103,6 +103,22 @@ class PluginContract(unittest.TestCase):
             table={'id':'t','title':'Team','rows':[{'id':'one','name':'A','alive':True}],**value}
             self.assertFalse(validate_result(p,{'tables':[table]})['tables'][0]['up'])
 
+    def test_usage_column_is_present_while_first_async_collection_is_loading(self):
+        from agentsmon import plugins
+        usage_plugin=SimpleNamespace(id='usage',error='')
+        manager=SimpleNamespace(plugins=[usage_plugin])
+        manager.collect=lambda agents: {'tables':[],'columns':[],'patches':[],'hidden_sessions':[],
+                                        'hidden_services':[],'errors':[],'plugins':[]}
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(patch.multiple(plugins,_manager=None,_signature=None,_cache=None,_refreshing=False))
+            stack.enter_context(patch('agentsmon.plugins.Manager',return_value=manager))
+            stack.enter_context(patch('agentsmon.plugins.threading.Thread.start'))
+            data=plugins.collect({'usage_plugin':{'auto':True}},[{'name':'robot - codex','label':'Codex'}])
+        self.assertTrue(data['loading'])
+        self.assertEqual(data['columns'],[{'id':'usage:limits','title':'Usage'}])
+        self.assertEqual(data['patches'][0]['cells']['usage:limits']['text'],'Loading usage…')
+
     def test_http_collection_is_nonblocking_and_stale_cache_cannot_stay_green(self):
         from agentsmon import plugins
         cfg=self.plugin('hang',"import time\ndef collect(ctx, settings):\n time.sleep(30)\n",timeout_seconds=.2)

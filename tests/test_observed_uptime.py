@@ -18,6 +18,30 @@ class ObservedUptime(unittest.TestCase):
         self.cfg={'services':[{'name':'Fresh'}],
                   'probe':{'sla_window_days':90,'timeline_days':90,'min_outage_samples':3}}
 
+    def test_reset_history_starts_fresh_stats_without_deleting_old_probe_rows(self):
+        db.record('Fresh',True,ts=self.now-600)
+        db.record('Fresh',True,ts=self.now-300)
+        db.record('Fresh',True,ts=self.now-60)
+        db.record('Fresh',True,ts=self.now)  # same integer second as the reset marker
+        self.assertEqual(db.uptime_seconds('Fresh'),600)
+        self.assertEqual(db.sla('Fresh',3600)[1],4)
+        reset_count=db.reset_history()
+        self.assertEqual(reset_count,1)
+        self.assertEqual(db.uptime_seconds('Fresh'),0)
+        self.assertEqual(db.sla('Fresh',3600),(100.0,1))
+        self.assertEqual(db.history_seconds('Fresh'),0)
+        self.assertEqual(db.last('Fresh')['ts'],self.now)
+        with db._db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM probes WHERE service='Fresh'").fetchone()[0],5)
+
+    def test_probe_after_reset_in_same_second_is_included(self):
+        db.record('Fresh',True,ts=self.now-10)
+        db.reset_history()
+        db.record('Fresh',False,ts=self.now)
+        self.assertEqual(db.sla('Fresh',3600),(50.0,2))
+        self.assertEqual(db.uptime_seconds('Fresh'),0)
+        self.assertEqual(db.last('Fresh')['up'],0)
+
     def test_two_samples_are_two_minutes_even_with_one_green_day(self):
         db.record('Fresh',True,ts=self.now-120)
         db.record('Fresh',True,ts=self.now)

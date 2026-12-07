@@ -439,14 +439,29 @@ class MobileDashboard(unittest.TestCase):
 
     def test_namespaced_usage_column_is_not_hidden_on_mobile(self):
         self.assertIn('const isUsageColumn=c=>c.id==="limits"||c.id.endsWith(":limits")', dashboard.PAGE)
-        self.assertEqual(dashboard.PAGE.count('isUsageColumn(c)'), 2)
+        self.assertEqual(dashboard.PAGE.count('isUsageColumn(c)'), 3)
 
     def test_session_id_is_short_on_screen_and_copy_uses_full_id(self):
         self.assertIn('shortSessionId(a.session_id)', dashboard.PAGE)
         self.assertIn('data-copy="${esc(a.session_id)}"', dashboard.PAGE)
         self.assertIn('Copy full session ID', dashboard.PAGE)
 
-    def test_usage_resets_have_an_expandable_mobile_disclosure(self):
+    def test_uptime_statistics_reset_is_a_confirmed_explicit_action(self):
+        self.assertIn('Reset uptime stats', dashboard.PAGE)
+        self.assertIn('Are you sure you want to reset uptime statistics', dashboard.PAGE)
+        self.assertIn('/api/stats/reset', dashboard.PAGE)
+        self.assertIn('historical checks will be kept', dashboard.PAGE)
+
+    def test_usage_load_and_visual_hierarchy_are_first_class(self):
+        self.assertIn('Restart / Stop', dashboard.PAGE)
+        self.assertIn('aria-label="Restart / Stop"', dashboard.PAGE)
+        self.assertIn('Are you sure you want to restart', dashboard.PAGE)
+        self.assertIn('Are you sure you want to stop', dashboard.PAGE)
+        self.assertIn('if(d.plugin_loading) setTimeout(refresh,1000)', dashboard.PAGE)
+        self.assertIn('usage-bar-label{font-size:12px', dashboard.PAGE)
+        self.assertIn('Quota renewals (info)', dashboard.PAGE)
+        self.assertNotIn('<summary>Reset times</summary>', dashboard.PAGE)
+
         self.assertIn('<details class="usage-resets ', dashboard.PAGE)
         self.assertIn('data-reset-key=', dashboard.PAGE)
         self.assertIn('localStorage.setItem', dashboard.PAGE)

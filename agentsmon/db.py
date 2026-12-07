@@ -41,10 +41,49 @@ def _conn() -> sqlite3.Connection:
             ts INTEGER NOT NULL, service TEXT NOT NULL, up INTEGER NOT NULL,
             latency REAL, detail TEXT)""")
         c.execute("CREATE INDEX IF NOT EXISTS idx_probes_service_ts ON probes(service, ts)")
+        c.execute("CREATE TABLE IF NOT EXISTS baselines(service TEXT PRIMARY KEY, ts INTEGER NOT NULL, probe_id INTEGER NOT NULL DEFAULT 0)")
+        baseline_columns={row[1] for row in c.execute("PRAGMA table_info(baselines)")}
+        if "probe_id" not in baseline_columns:
+            c.execute("ALTER TABLE baselines ADD COLUMN probe_id INTEGER NOT NULL DEFAULT 0")
     except BaseException:
         c.close()
         raise
     return c
+
+
+def _baseline(c: sqlite3.Connection, service: str) -> tuple[int,int]:
+    row=c.execute("SELECT ts,probe_id FROM baselines WHERE service=?",(service,)).fetchone()
+    return (int(row[0]),int(row[1])) if row else (0,0)
+
+
+def _cutoff(c: sqlite3.Connection, service: str, window_start: int = 0) -> tuple[int,int]:
+    baseline_ts,baseline_id=_baseline(c,service)
+    cutoff=max(window_start,baseline_ts)
+    return cutoff,baseline_id if cutoff==baseline_ts else 0
+
+
+def reset_history(ts: int | None = None) -> int:
+    """Start fresh uptime/SLA windows without deleting the historical probe data.
+
+    Each service keeps its latest known state as a new baseline sample, so status stays
+    visible immediately while uptime restarts at zero and the old timeline is excluded.
+    """
+    now=int(ts if ts is not None else time.time())
+    with _db() as c:
+        services=[r[0] for r in c.execute("SELECT DISTINCT service FROM probes")]
+        for service in services:
+            latest=c.execute("SELECT up,latency,detail FROM probes WHERE service=? ORDER BY ts DESC,rowid DESC LIMIT 1",
+                             (service,)).fetchone()
+            if latest:
+                inserted=c.execute("INSERT INTO probes(ts,service,up,latency,detail) VALUES(?,?,?,?,?)",
+                                   (now,service,latest["up"],latest["latency"],latest["detail"]))
+                probe_id=int(inserted.lastrowid)
+            else:
+                probe_id=0
+            c.execute("INSERT INTO baselines(service,ts,probe_id) VALUES(?,?,?) "
+                      "ON CONFLICT(service) DO UPDATE SET ts=excluded.ts,probe_id=excluded.probe_id",
+                      (service,now,probe_id))
+    return len(services)
 
 
 def record(service: str, up: bool, latency: float | None = None, detail: str = "",
@@ -56,7 +95,7 @@ def record(service: str, up: bool, latency: float | None = None, detail: str = "
 
 def last(service: str) -> dict | None:
     with _db() as c:
-        r = c.execute("SELECT * FROM probes WHERE service=? ORDER BY ts DESC LIMIT 1",
+        r = c.execute("SELECT * FROM probes WHERE service=? ORDER BY ts DESC,rowid DESC LIMIT 1",
                       (service,)).fetchone()
     return dict(r) if r else None
 
@@ -65,8 +104,10 @@ def sla(service: str, window_seconds: int) -> tuple[float | None, int]:
     """(% of samples that were up in the window, sample count)."""
     since = int(time.time()) - window_seconds
     with _db() as c:
-        rows = c.execute("SELECT up, COUNT(*) n FROM probes WHERE service=? AND ts>=? GROUP BY up",
-                         (service, since)).fetchall()
+        cutoff,probe_id=_cutoff(c,service,since)
+        rows = c.execute("SELECT up, COUNT(*) n FROM probes WHERE service=? "
+                          "AND (ts>? OR (ts=? AND rowid>=?)) GROUP BY up",
+                         (service,cutoff,cutoff,probe_id)).fetchall()
     total = sum(r["n"] for r in rows)
     up = sum(r["n"] for r in rows if r["up"])
     return (100.0 * up / total if total else None), total
@@ -77,8 +118,10 @@ def avg_latency(service: str, window_seconds: int) -> float | None:
     (distinct from the agent row's current latency)."""
     since = int(time.time()) - window_seconds
     with _db() as c:
-        r = c.execute("SELECT AVG(latency) a FROM probes WHERE service=? AND ts>=? "
-                      "AND latency IS NOT NULL", (service, since)).fetchone()
+        cutoff,probe_id=_cutoff(c,service,since)
+        r = c.execute("SELECT AVG(latency) a FROM probes WHERE service=? "
+                      "AND (ts>? OR (ts=? AND rowid>=?)) AND latency IS NOT NULL",
+                      (service,cutoff,cutoff,probe_id)).fetchone()
     return r["a"] if r and r["a"] is not None else None
 
 
@@ -89,7 +132,10 @@ def uptime_seconds(service: str, min_outage: int = 3) -> int | None:
     a status page reports uptime. Returns 0 if currently down, None if there's no data."""
     now = int(time.time())
     with _db() as c:
-        rows = c.execute("SELECT ts, up FROM probes WHERE service=? ORDER BY ts", (service,)).fetchall()
+        cutoff,probe_id=_cutoff(c,service)
+        rows = c.execute("SELECT ts, up FROM probes WHERE service=? "
+                         "AND (ts>? OR (ts=? AND rowid>=?)) ORDER BY ts,rowid",
+                         (service,cutoff,cutoff,probe_id)).fetchall()
     if not rows:
         return None
     if not rows[-1]["up"]:
@@ -109,7 +155,10 @@ def uptime_seconds(service: str, min_outage: int = 3) -> int | None:
 def history_seconds(service: str) -> int:
     """How long we've been recording this service (newest − oldest sample)."""
     with _db() as c:
-        r = c.execute("SELECT MIN(ts) a, MAX(ts) b FROM probes WHERE service=?", (service,)).fetchone()
+        cutoff,probe_id=_cutoff(c,service)
+        r = c.execute("SELECT MIN(ts) a, MAX(ts) b FROM probes WHERE service=? "
+                      "AND (ts>? OR (ts=? AND rowid>=?))",
+                      (service,cutoff,cutoff,probe_id)).fetchone()
     return int(r["b"] - r["a"]) if r and r["a"] is not None else 0
 
 
@@ -118,11 +167,13 @@ def timeline(service: str, window_seconds: int, buckets: int) -> list[dict]:
     (percent of up samples in that bucket; None when no data). The UI greens a bucket at ≥99 %."""
     now = int(time.time())
     start = now - window_seconds
-    size = max(1, window_seconds // buckets)
     agg = [[0, 0] for _ in range(buckets)]   # [up_samples, total_samples]
     with _db() as c:
-        rows = c.execute("SELECT ts, up FROM probes WHERE service=? AND ts>=? ORDER BY ts",
-                         (service, start)).fetchall()
+        start,probe_id=_cutoff(c,service,start)
+        rows = c.execute("SELECT ts, up FROM probes WHERE service=? "
+                          "AND (ts>? OR (ts=? AND rowid>=?)) ORDER BY ts,rowid",
+                         (service,start,start,probe_id)).fetchall()
+    size = max(1, (now-start) // buckets)
     for r in rows:
         idx = min(buckets - 1, (int(r["ts"]) - start) // size)
         agg[idx][1] += 1
