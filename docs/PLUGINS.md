@@ -145,18 +145,19 @@ Missing, ambiguous or incompatible entry points produce visible errors. The enab
 must be installed in the interpreter running the dashboard (not only a user-site directory,
 since workers use isolated Python mode).
 
-## Built-in opt-in Usage plugin
+## Built-in Usage plugin (enabled by default)
 
 Inspired by TomasErnest's PR #8. Shows, per agent, how much of each rate-limit window is
 **left** and **when it resets** (countdown plus local time in the tooltip), e.g.
-`5h 77% left · ↻ 2h 05m`. The bar fills with the used share. The dashboard never reads OAuth
-tokens and makes no network requests; it only reads local snapshots.
+`5h 77% left · ↻ 2h 05m`. The Usage column is enabled by default. Older configs with the former
+`usage_plugin: null` default are migrated automatically; set `"usage_plugin": false` to disable.
+The dashboard never reads OAuth tokens and makes no network requests; it only reads local snapshots.
 
 ### Automatic per-session mapping
 
-```json
-{"usage_plugin": {"auto": true}}
-```
+Automatic per-session mapping is on by default (`{"auto": true}`). Add explicit `sources` below to
+override any auto-detected row; use `"usage_plugin": false` in the main config to disable the
+built-in Usage plugin entirely.
 
 | Agent | Snapshot | Producer |
 |---|---|---|

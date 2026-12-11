@@ -37,7 +37,7 @@ DEFAULTS = {
     # may set name / latency_label / timeout_seconds. Nothing here is required or published.
     "modules_dir": "~/.config/agentsmon/modules",
     "plugin_entry_points": [],  # opt-in names in the agentsmon.plugins entry point group
-    "usage_plugin": None,       # explicit row -> account/source mapping; no automatic credentials
+    "usage_plugin": {"auto": True},  # opt-out with false; sources are auto-discovered by session
     "hidden_sessions": [],
     "dashboard": {"host": "127.0.0.1", "port": 8765, "poll_seconds": 15},
     "probe": {"interval_seconds": 60, "sla_window_days": 90, "timeline_days": 90, "min_outage_samples": 3},
@@ -61,6 +61,10 @@ def load(path: Path | None = None) -> dict:
     if path.exists():
         user = json.loads(path.read_text("utf-8"))
         for k, v in user.items():
+            # Older generated configs saved the previous default (null). Treat it as
+            # unset so the new opt-out is explicit and the Usage column stays enabled.
+            if k == "usage_plugin" and v is None:
+                continue
             if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 cfg[k].update(v)
             else:

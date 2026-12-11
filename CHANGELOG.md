@@ -7,6 +7,8 @@
 - Gemini CLI agents are detected (Google tag). New opt-in `agentsmon usage gemini-refresh` saves the Gemini quota (per model, with reset time) for the Usage column, using Gemini CLI's cached login without storing it.
 - Claude 7d Opus/Sonnet windows and older Codex `resets_in_seconds` are shown; usage tone turns amber/red at 70/90 % used.
 
+- Usage column and automatic session mapping are enabled by default; configs with the former null setting migrate automatically, and explicit `false` disables the plugin.
+
 ## 0.3.12 (2026-10-22)
 
 - The login hint for a Claude agent quotes the session name, so `tmux attach -t "T - Claude"` works when pasted. A test checks every attach hint.
