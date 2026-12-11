@@ -60,6 +60,7 @@ if ! ( [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null 
   nohup "$PY" -m agentsmon dashboard >> "{log}" 2>&1 &
 fi
 "$PY" -m agentsmon keepalive >> "{log}" 2>&1
+"$PY" -m agentsmon usage refresh >> "{state}/usage-refresh.log" 2>&1
 """
 
 

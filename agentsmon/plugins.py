@@ -317,4 +317,14 @@ def collect(cfg,agents):
         # No stale green row may remain actionable while refresh is stuck.
         result={k:[] for k in ('tables','columns','patches','hidden_sessions','hidden_services','errors','plugins')}
         result['loading']=bool(m.plugins)
+        # Reserve the usage column on the very first response. Plugin collection is
+        # intentionally asynchronous; without a placeholder, the table is laid out
+        # without Usage until a later manual/page refresh.
+        if result['loading']:
+            usage_plugin=any(getattr(p,'id',None)=='usage' and not getattr(p,'error','') for p in m.plugins)
+            if usage_plugin:
+                result['columns'].append({'id':'usage:limits','title':'Usage'})
+                result['patches'].extend({'row_id':a.get('name',''),
+                                          'cells':{'usage:limits':{'text':'Loading usage…','tone':'muted'}}}
+                                         for a in agents if isinstance(a.get('name'),str))
         return result

@@ -21,6 +21,8 @@ class LauncherTmuxTests(unittest.TestCase):
         self.assertIn(bootstrap, source)
         self.assertLess(source.index(bootstrap), source.index('nohup "$PY"'))
         self.assertLess(source.index(bootstrap), source.index('"$PY" -m agentsmon keepalive'))
+        self.assertGreater(source.index('"$PY" -m agentsmon usage refresh'),
+                           source.index('"$PY" -m agentsmon keepalive'))
         self.assertIn('TCC', source)
 
     def run_launcher(self, mode):
@@ -71,7 +73,7 @@ class LauncherTmuxTests(unittest.TestCase):
             self.assertEqual(trace.read_text().splitlines(),
                              ([] if mode == 'missing' else
                               ['tmux', 'start-server', ';', 'set', '-g', 'exit-empty', 'off'])
-                             + ['python:-m agentsmon keepalive'])
+                             + ['python:-m agentsmon keepalive', 'python:-m agentsmon usage refresh'])
 
     def test_default_tmux_is_run_before_python(self):
         self.run_launcher('default')

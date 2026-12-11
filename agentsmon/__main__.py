@@ -42,9 +42,10 @@ def main(argv=None) -> int:
     un = sub.add_parser("uninstall", help="stop and remove everything")
     un.add_argument("--yes", action="store_true")
     us = sub.add_parser("usage", help="write usage snapshots for the Usage column")
-    us.add_argument("source", choices=["claude-statusline", "gemini-refresh"],
+    us.add_argument("source", choices=["claude-statusline", "gemini-refresh", "refresh"],
                     help="claude-statusline: Claude Code status line command (reads stdin); "
-                         "gemini-refresh: fetch Gemini CLI quota with its cached login")
+                         "gemini-refresh: fetch Gemini CLI quota with its cached login; "
+                         "refresh: query signed-in Codex/Claude limits without model turns")
     args = p.parse_args(argv)
 
     if args.command == "status":
@@ -95,6 +96,8 @@ def main(argv=None) -> int:
         from . import usage_sources
         if args.source == "claude-statusline":
             return usage_sources.claude_statusline()
+        if args.source == "refresh":
+            return usage_sources.refresh_usage()
         return usage_sources.gemini_refresh()
     p.error("unknown command")
     return 2

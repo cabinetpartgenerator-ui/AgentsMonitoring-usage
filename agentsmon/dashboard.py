@@ -63,12 +63,12 @@ AGENT_TABLE = r"""
     <div class="agent-table-wrap rounded-lg border border-slate-200 bg-white overflow-x-auto">
       <table class="agent-table w-full text-sm" style="table-layout:fixed;min-width:680px"><colgroup><col style="width:21%"><col style="width:13%"><col style="width:32%"><col style="width:12%"><col style="width:14%"><col style="width:8%"></colgroup><thead>
         <tr class="text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+          <th aria-label="Status" class="text-center font-medium px-1 py-2"><span class="sr-only">Status</span></th>
           <th class="text-left font-medium px-2 py-2">Agent</th>
           <th class="text-left font-medium px-2 py-2">Model</th>
           <th class="text-left font-medium px-2 py-2">Session ID / Port</th>
-          <th class="text-left font-medium px-2 py-2">Started</th>
-          <th class="text-left font-medium px-2 py-2">Status</th>
-          <th class="text-right font-medium px-2 py-2"></th>
+          <th class="text-left font-medium px-2 py-2">Runtime</th>
+          <th aria-label="Restart / Stop" class="text-right font-medium px-2 py-2">Restart / Stop</th>
         </tr></thead>
         <tbody class="agent-rows"><tr><td colspan="6" class="px-3 py-3 text-slate-400">loading…</td></tr></tbody>
       </table>
@@ -86,6 +86,9 @@ PAGE = r"""<!DOCTYPE html><html lang="en"><head>
 <style>
 .bar{transition:opacity .15s ease}.bar:hover{opacity:.65}.copied-flash{color:#059669!important;transition:color .1s}#toast{transition:opacity .2s ease}
 .agent-rows td{overflow:hidden}.sid{display:block;overflow:hidden;text-overflow:ellipsis}.agent-age{display:none}
+#app{max-width:1250px}
+.usage-cell-content{font-size:13px;font-weight:600}.agent-cell-usage{min-width:190px}
+.usage-bar{margin-bottom:7px!important}.usage-bar-label{font-size:12px;line-height:1.35;white-space:normal}.usage-bar-track,.usage-bar-track>div{height:7px!important}
 .usage-resets{font-size:11px;color:#64748b}.usage-resets summary{cursor:pointer;display:inline-block;min-height:24px;padding:3px 6px;margin-left:-6px;touch-action:manipulation}.usage-reset-row{padding:2px 0}
 @media (max-width: 640px){
   #app{max-width:100%!important;padding:12px 10px!important}
@@ -93,24 +96,27 @@ PAGE = r"""<!DOCTYPE html><html lang="en"><head>
   .agent-table{width:100%!important;min-width:0!important;table-layout:auto!important}
   .agent-table colgroup,.agent-table thead{display:none}
   .agent-table tbody{display:block;width:100%}
-  .agent-table tbody tr.agent-row{display:grid;width:100%;box-sizing:border-box;grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1fr) auto;grid-template-areas:"agent model status actions" "session session usage usage";gap:3px 2px;padding:6px 0;border-bottom:1px solid #f1f5f9}
+  .agent-table tbody tr.agent-row{display:grid;width:100%;box-sizing:border-box;grid-template-columns:22px minmax(0,1.1fr) minmax(0,.9fr) auto;grid-template-areas:"status agent model actions" "session session session session" "usage usage usage usage";gap:3px 5px;padding:8px 0;border-bottom:1px solid #f1f5f9}
   .agent-table tbody tr.agent-row>td{display:block;width:auto;min-width:0;padding:4px 3px;overflow:hidden}
   .agent-cell-agent{grid-area:agent}.agent-cell-model{grid-area:model}.agent-cell-session{grid-area:session}.agent-cell-status{grid-area:status}.agent-cell-actions{grid-area:actions}
   .agent-cell-started{display:none!important}.agent-cell-plugin:not(.agent-cell-usage){display:none!important}
-  .agent-cell-usage{grid-area:usage;border-left:1px solid #e2e8f0;padding-left:7px!important;overflow:visible!important}
+  .agent-cell-usage{grid-area:usage;border-left:0;border-top:1px solid #e2e8f0;margin-top:2px;padding:7px 6px 4px!important;overflow:visible!important}
+  .agent-cell-usage:before{content:"Usage";display:block;margin-bottom:5px;color:#64748b;font-size:10px;font-weight:600;letter-spacing:.02em}
   .agent-cell-agent{white-space:normal!important}.agent-cell-agent .agent-age{display:block;font-size:10px;font-weight:400;color:#94a3b8;line-height:1.2}
   .agent-cell-model>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agent-cell-session .sid{max-width:100%;white-space:nowrap;min-height:28px;display:flex;align-items:center}
-  .agent-cell-status .inline-flex{white-space:normal!important;gap:4px!important;font-size:11px}
-  .agent-cell-status .flex-col{min-width:0;overflow-wrap:anywhere}
   .agent-cell-actions{padding-left:0!important;padding-right:2px!important}
-  .usage-cell-content{display:block;min-width:0}.usage-bar-label{white-space:normal!important;overflow-wrap:anywhere;font-size:10px;line-height:1.25}.usage-bar-track{margin-top:2px}
+  .usage-cell-content{display:block;min-width:0;font-size:13px}.usage-bar-label{white-space:normal!important;overflow-wrap:anywhere;font-size:12px;line-height:1.35}.usage-bar-track,.usage-bar-track>div{height:8px!important}
   .usage-resets summary{min-height:30px;padding-top:7px;padding-bottom:7px}
 }
 </style>
 </head><body class="bg-slate-50 text-slate-800 antialiased">
 <div id="toast" class="fixed left-1/2 bottom-5 -translate-x-1/2 bg-slate-800 text-white text-sm px-2 py-1.5 rounded-md shadow-lg opacity-0 pointer-events-none" style="z-index:50">&nbsp;</div>
 <div id="app" class="mx-auto px-5 py-6" style="max-width:850px">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <h1 class="text-xl font-semibold text-slate-800">Agents Monitoring</h1>
+    <button id="reset-uptime" type="button" class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-400" title="Start a fresh uptime and availability history; old probe records are retained">Reset uptime stats</button>
+  </div>
 AGENT_TABLES
   <div id="services"></div>
   <p class="text-center text-[11px] text-slate-300" id="footer">auto-refresh</p>
@@ -263,29 +269,30 @@ function fmtReset(ts){
   const when=new Date(ts*1000), sameDay=when.toDateString()===new Date().toDateString();
   const at=sameDay?when.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
     :when.toLocaleString([], {weekday:"short",day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
-  return {in:span,at:"Resets "+at};
+  return {in:span,at:"Quota renews "+at};
 }
 function renderCell(cell,resetKey=""){
   if(!cell) return "–";
   const tones={ok:"text-emerald-600",warning:"text-amber-600",error:"text-rose-600",muted:"text-slate-400"};
   const bars=(cell.bars||[]).map(b=>{const left=Math.max(0,Math.round((100-b.percent)*10)/10), reset=fmtReset(b.reset);
-    return `<div title="${esc(b.title)}${reset?" · "+esc(reset.at):""} · ${b.percent}% used" class="usage-bar mb-1"><span class="usage-bar-label">${esc(b.label)} <b>${left}% left</b>${reset?` <span class="text-slate-400">· ↻ ${esc(reset.in)}</span>`:""}</span><div class="usage-bar-track h-1 bg-slate-100 rounded"><div class="h-1 rounded ${b.percent>=90?'bg-rose-500':b.percent>=70?'bg-amber-500':'bg-emerald-500'}" style="width:${b.percent}%"></div></div></div>`;}).join("");
+    return `<div title="${esc(b.title)}${reset?" · "+esc(reset.at):""} · ${b.percent}% used" class="usage-bar mb-1"><span class="usage-bar-label">${esc(b.label)} <b>${left}% left</b>${reset?` <span class="text-slate-400">· ↻ renews in ${esc(reset.in)}</span>`:""}</span><div class="usage-bar-track h-1 bg-slate-100 rounded"><div class="h-1 rounded ${b.percent>=90?'bg-rose-500':b.percent>=70?'bg-amber-500':'bg-emerald-500'}" style="width:${b.percent}%"></div></div></div>`;}).join("");
   const resetBars=(cell.bars||[]).map(b=>({label:b.label,reset:fmtReset(b.reset)})).filter(b=>b.reset);
   let resetDetails="";
   if(resetBars.length){
     const storageKey="agentsmon.usage-resets:"+resetKey;
     let open="";try{open=localStorage.getItem(storageKey)==="1"?" open":"";}catch(e){}
-    resetDetails=`<details class="usage-resets mt-1" data-reset-key="${esc(resetKey)}"${open}><summary>Reset times</summary><div>${resetBars.map(b=>`<div class="usage-reset-row"><b>${esc(b.label)}</b>: ${esc(b.reset.at)} (${esc(b.reset.in)})</div>`).join("")}</div></details>`;
+    resetDetails=`<details class="usage-resets mt-1" data-reset-key="${esc(resetKey)}"${open}><summary title="Informational quota renewal times; no reset action">Quota renewals (info)</summary><div>${resetBars.map(b=>`<div class="usage-reset-row"><b>${esc(b.label)}</b>: ${esc(b.reset.at)} (${esc(b.reset.in)})</div>`).join("")}</div></details>`;
   }
   return `<span class="usage-cell-content ${tones[cell.tone]||''}" title="${esc(cell.title)}">${esc(cell.text)}</span>`+bars+resetDetails;
 }
+const isUsageColumn=c=>c.id==="limits"||c.id.endsWith(":limits");
 function renderColumns(root,columns){
   const table=q(root,"table"), head=q(root,"thead tr");
   head.querySelectorAll(".plugin-column").forEach(n=>n.remove());
-  columns.forEach(c=>{const th=document.createElement("th");th.className="plugin-column agent-cell-plugin text-left font-medium px-2 py-2"+(c.id==="limits"?" agent-cell-usage":"");th.textContent=c.title;head.insertBefore(th,head.lastElementChild);});
-  const widths=[170,105,260,97,113,...columns.map(()=>100),65];
-  q(root,"colgroup").innerHTML=columns.length?widths.map(w=>`<col style="width:${w}px">`).join(''):'<col style="width:21%"><col style="width:13%"><col style="width:32%"><col style="width:12%"><col style="width:14%"><col style="width:8%">';
-  table.style.minWidth=(columns.length?810+columns.length*100:680)+"px";
+  columns.forEach(c=>{const th=document.createElement("th");th.className="plugin-column agent-cell-plugin text-left font-medium px-2 py-2"+(isUsageColumn(c)?" agent-cell-usage":"");th.textContent=c.title;head.insertBefore(th,head.lastElementChild);});
+  const widths=[30,150,115,180,80,...columns.map(c=>isUsageColumn(c)?235:150),120];
+  q(root,"colgroup").innerHTML=columns.length?widths.map(w=>`<col style="width:${w}px">`).join(''):'<col style="width:4%"><col style="width:22%"><col style="width:14%"><col style="width:34%"><col style="width:16%"><col style="width:10%">';
+  table.style.minWidth=Math.max(850,widths.reduce((sum,w)=>sum+w,0))+"px";
 }
 function renderActions(a,table){
   const stopped=a.status==="Stopped (manual)";
@@ -333,7 +340,6 @@ function renderAgents(root, agents, summary=null, columns=[]){
     const statusTxt=a.status||(ok?"Running":"Idle");
     const statusTip=[a.status_detail||a.status,
       ok&&a.latency_ms!=null?`latency ${fmtLat(a.latency_ms)}`:""].filter(Boolean).join(" · ");
-    const stCls=a.needs_login?"text-amber-600":(ok?"text-slate-600":"text-slate-400");
     const tr=document.createElement("tr"); tr.className="agent-row border-b border-slate-100 last:border-0";
     const nameBg=NAME_BG[a.name_color];
     const nameInner=nameBg?`<span class="inline-block rounded px-1.5 py-0.5 ${nameBg}">${esc(a.name)}</span>`:esc(a.name);
@@ -348,12 +354,12 @@ function renderAgents(root, agents, summary=null, columns=[]){
     const tg=a.telegram_url?` <a href="${esc(a.telegram_url)}" target="_blank" rel="noopener" title="Open @${esc(a.telegram_bot)} in Telegram" class="inline-flex align-middle ml-1 hover:opacity-70"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="#229ED9"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.27 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a>`:"";
     const recovery=a.restart_warning?`<br><span class="text-[11px] text-amber-600" title="${esc(a.restart_warning)}">⚠ Fresh conversation</span>`:"";
     tr.innerHTML=
-      `<td class="agent-cell-agent px-2 py-1.5 font-medium text-slate-700 whitespace-nowrap">${nameCell}${tg}${recovery}<span class="agent-age">${a.age!=null?"ago "+fmtDuration(a.age):""}</span></td>`+
+      `<td class="agent-cell-status px-1 py-1.5 text-center" title="${esc(statusTip)}"><span role="img" aria-label="${esc(statusTxt)}" class="inline-block h-2.5 w-2.5 rounded-full ${dot} align-middle"></span></td>`+
+      `<td class="agent-cell-agent px-2 py-1.5 font-medium text-slate-700 whitespace-nowrap">${nameCell}${tg}${recovery}<span class="agent-age">${a.age!=null?fmtDuration(a.age):""}</span></td>`+
       `<td class="agent-cell-model px-2 py-1.5 whitespace-nowrap"><span title="${esc(a.account?'Account: '+a.account:a.label)}" class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${tcls}">${esc(a.label)}</span>${a.metadata_error?'<br><span class="text-[11px] text-amber-600">Incomplete data</span>':""}</td>`+
       `<td class="agent-cell-session px-2 py-1.5">${sid}</td>`+
-      `<td class="agent-cell-started px-2 py-1.5 text-slate-500 text-xs whitespace-nowrap" title="${esc(a.status_detail||'')}">${a.age!=null?"ago "+fmtDuration(a.age):"–"}</td>`+
-      `<td class="agent-cell-status px-2 py-1.5" title="${esc(statusTip)}"><span class="inline-flex items-center gap-1.5 whitespace-nowrap ${stCls}"><span class="h-2 w-2 rounded-full ${dot} shrink-0"></span><span class="flex flex-col">${esc(statusTxt)}</span></span></td>`+
-      columns.map(c=>`<td class="agent-cell-plugin ${c.id==="limits"?"agent-cell-usage":""} px-2 py-1.5 text-xs">${renderCell((a.cells||{})[c.id],a.name+":"+c.id)}</td>`).join("")+
+      `<td class="agent-cell-started px-2 py-1.5 text-slate-500 text-xs whitespace-nowrap" title="running for ${esc(fmtDuration(a.age))}">${a.age!=null?fmtDuration(a.age):"–"}</td>`+
+      columns.map(c=>`<td class="agent-cell-plugin ${isUsageColumn(c)?"agent-cell-usage":""} px-2 py-1.5 text-xs">${renderCell((a.cells||{})[c.id],a.name+":"+c.id)}</td>`).join("")+
       `<td class="agent-cell-actions px-2 py-1.5 text-right whitespace-nowrap">${renderActions(a, root.dataset.svc)}</td>`;
     tb.appendChild(tr);
   });
@@ -381,7 +387,7 @@ document.addEventListener("click",e=>{
 async function refresh(){
   try{
     const d=await (await fetch("/api/state",{credentials:"same-origin"})).json();
-    document.getElementById('app').style.maxWidth=(850+(d.columns||[]).length*100)+'px';
+    document.getElementById('app').style.maxWidth=Math.min(1450,1050+(d.columns||[]).length*200)+'px';
     const agentsRoot=document.querySelector('section[data-svc="agents"]');
     renderAgents(agentsRoot, d.agents, null, d.columns||[]); initCollapse(agentsRoot,"agents",0);
     const tables=document.getElementById("plugin-tables");
@@ -411,6 +417,7 @@ async function refresh(){
     const sections=box.querySelectorAll("section");
     d.services.forEach((s,i)=>{ const root=sections[i]; q(root,".svc-name").textContent=s.name; renderService(root,s); initCollapse(root,s.name,i+1+(d.agent_tables||[]).length); });
     document.getElementById("footer").textContent="updated "+new Date().toLocaleTimeString()+` · core v${d.core.version} (${d.core.state})`;
+    if(d.plugin_loading) setTimeout(refresh,1000);
   }catch(e){document.getElementById("footer").textContent="connection lost…";}
 }
 function copyText(text){
@@ -450,12 +457,28 @@ document.addEventListener("toggle",e=>{
     try{localStorage.setItem("agentsmon.usage-resets:"+e.target.dataset.resetKey,e.target.open?"1":"0");}catch(err){}
   }
 },true);
+document.addEventListener("click", async e=>{
+  const btn=e.target.closest("#reset-uptime"); if(!btn) return;
+  const message="Are you sure you want to reset uptime statistics for every monitored service? Uptime, availability/SLA and history charts will start fresh at the current known status. Previous raw historical checks will be kept but excluded from current statistics. No service will be restarted.";
+  if(!confirm(message)) return;
+  btn.disabled=true; btn.classList.add("opacity-50");
+  try{
+    const r=await fetch("/api/stats/reset",{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json","X-Agentsmon":"action"},body:"{}"});
+    const result=await r.json().catch(()=>({}));
+    if(!r.ok||!result.ok) throw new Error(result.error||"Reset failed");
+    showToast(`✓ Uptime stats reset for ${result.services} service(s)`);
+    setTimeout(refresh,100);
+  }catch(err){ showToast("⚠ "+err.message); }
+  finally{ btn.disabled=false; btn.classList.remove("opacity-50"); }
+});
 // Restart / Stop buttons → POST /api/agent/action, then refresh. Stop asks for confirmation.
 document.addEventListener("click", async e=>{
   const btn=e.target.closest(".agent-act"); if(!btn) return;
   const name=btn.dataset.name, act=btn.dataset.act;
+  if(act==="restart" && !confirm(`Are you sure you want to restart "${name}"? The current session may be interrupted.`)) return;
   if(btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
-  if(act==="stop" && !btn.dataset.confirm && !confirm(`Stop agent "${name}"? It won't be auto-restarted until you press ↻.`)) return;
+  if(act==="stop" && !btn.dataset.confirm && !confirm(`Are you sure you want to stop "${name}"? It won't be auto-restarted until you press ↻.`)) return;
   btn.disabled=true; btn.classList.add("opacity-40");
   showToast((btn.dataset.table?"Running action for ":act==="restart"?"↻ Restarting ":"✕ Stopping ")+name+"…");
   try{
@@ -822,7 +845,7 @@ def make_server(host: str, port: int, cfg: dict):
                 return self._denied()
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(self.path)
-            if parsed.path != "/api/agent/action":
+            if parsed.path not in ("/api/agent/action", "/api/stats/reset"):
                 self.send_response(404)
                 self.end_headers()
                 return
@@ -846,6 +869,21 @@ def make_server(host: str, port: int, cfg: dict):
                 params = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
             if not isinstance(params, dict):
                 self.send_error(400); return
+            if parsed.path == "/api/stats/reset":
+                if params:
+                    self.send_error(400); return
+                try:
+                    count=db.reset_history()
+                    body=json.dumps({"ok":True,"services":count}).encode()
+                    status=200
+                except Exception:
+                    body=json.dumps({"ok":False,"error":"Could not reset uptime statistics"}).encode()
+                    status=500
+                self.send_response(status)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers(); self.wfile.write(body)
+                return
             qs = parse_qs(parsed.query)
             name = params.get("name") or (qs.get("name", [None])[0])
             act = params.get("action") or (qs.get("action", [None])[0])

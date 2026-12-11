@@ -25,6 +25,24 @@ class PluginHTTPGuard(unittest.TestCase):
             with urllib.request.urlopen(req,timeout=2) as r:return r.status,json.load(r)
         except urllib.error.HTTPError as e:return e.code,None
 
+    def reset_stats(self,headers):
+        req=urllib.request.Request(f'http://127.0.0.1:{self.server.server_port}/api/stats/reset',
+                                   data=b'{}',headers=headers,method='POST')
+        try:
+            with urllib.request.urlopen(req,timeout=2) as r:return r.status,json.load(r)
+        except urllib.error.HTTPError as e:return e.code,None
+
+    def test_stats_reset_requires_auth_and_csrf_header(self):
+        with patch.object(dashboard.db,'reset_history',return_value=3) as reset:
+            self.assertEqual(self.reset_stats({'X-Agentsmon':'action'})[0],401)
+            auth='Basic '+base64.b64encode(b'fixture:test-password').decode()
+            self.assertEqual(self.reset_stats({'Authorization':auth})[0],403)
+            reset.assert_not_called()
+            status,payload=self.reset_stats({'Authorization':auth,'X-Agentsmon':'action'})
+            self.assertEqual(status,200)
+            self.assertEqual(payload,{'ok':True,'services':3})
+            reset.assert_called_once_with()
+
     def test_auth_and_cross_site_guard_precede_plugin_action(self):
         with patch.object(dashboard.plugins,'manager') as manager,patch.object(dashboard.config,'load',return_value=self.cfg),patch.object(dashboard,'_agent_action') as core:
             manager.return_value.action.return_value=(True,'Done')
