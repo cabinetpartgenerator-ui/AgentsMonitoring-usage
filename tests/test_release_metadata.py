@@ -31,3 +31,15 @@ class ReleaseMetadata(unittest.TestCase):
         self.assertNotIn('dashboard has no auth', readme)
         self.assertNotIn('dashboard is **read-only**', readme)
         self.assertIn('restart/stop actions', readme)
+
+    def test_install_and_updates_use_maintained_repository_but_keep_author_credit(self):
+        repo = 'https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage'
+        readme = (ROOT / 'README.md').read_text()
+        installer = (ROOT / 'install.sh').read_text()
+        project = (ROOT / 'pyproject.toml').read_text()
+        self.assertIn(f'https://raw.githubusercontent.com/{repo.removeprefix("https://github.com/")}/main/install.sh', readme)
+        self.assertIn(f'git clone {repo}.git', readme)
+        self.assertIn(f'REPO="{repo}.git"', installer)
+        self.assertIn(f'https://codeload.github.com/{repo.removeprefix("https://github.com/")}/tar.gz/refs/heads/main', installer)
+        self.assertIn(f'Homepage = "{repo}"', project)
+        self.assertIn('authors = [{ name = "petrludwig-collab" }]', project)

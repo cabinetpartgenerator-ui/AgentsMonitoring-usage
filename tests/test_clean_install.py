@@ -45,6 +45,34 @@ class CleanInstall(unittest.TestCase):
                 'PATH': f'{bindir}:{Path(sys.executable).parent}:{os.defpath}',
                 'FIXTURE_ARCHIVE': str(home / 'fixture.tgz')}
 
+    def git_origin_stub(self, home, *, origin, dirty=False, fail_pull=False, fail_pulls=0):
+        env = self.installer_fixture(home)
+        (home / 'origin').write_text(origin + "\n")
+        git = home / 'bin/git'
+        git.write_text("""#!/bin/sh
+[ "$1" = "-C" ] && shift 2
+case "$1 $2" in
+  "remote get-url") cat "$HOME/origin" ;;
+  "remote set-url") printf "%s\\n" "$4" > "$HOME/origin" ;;
+  "status --porcelain") [ "${DIRTY:-0}" = 0 ] || printf " M user-work.txt\\n" ;;
+  "pull --ff-only")
+    [ "$GIT_TERMINAL_PROMPT" = 0 ] || exit 91
+    : >> "$HOME/pulls"
+    printf "pull\\n" >> "$HOME/pulls"
+    [ "${FAIL_PULL:-0}" = 0 ] || exit 1
+    [ "$(wc -l < "$HOME/pulls")" -gt "${FAIL_PULLS:-0}" ] || exit 1
+    grep -Fxq "$EXPECTED_REPO" "$HOME/origin" || exit 2
+    printf "Already up to date.\\n" ;;
+  *) exit 91 ;;
+esac
+""")
+        git.chmod(0o755)
+        env.update({'DIRTY': '1' if dirty else '0',
+                    'FAIL_PULL': '1' if fail_pull else '0',
+                    'FAIL_PULLS': str(fail_pulls),
+                    'EXPECTED_REPO': 'https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git'})
+        return env
+
     def run_installer(self, home, env, cwd=None):
         root = Path(__file__).resolve().parents[1]
         return subprocess.run(['bash', str(root / 'install.sh'), '--no-setup', '--no-pip'],
@@ -153,18 +181,61 @@ class CleanInstall(unittest.TestCase):
     def test_git_pull_retries_noninteractively_after_transient_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            env = self.installer_fixture(home)
+            env = self.git_origin_stub(
+                home,
+                origin='https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git',
+                fail_pulls=1,
+            )
             source = home / '.agentsmon-src'
             (source / '.git').mkdir(parents=True)
             (source / 'sentinel').write_text('local work')
-            git = home / 'bin/git'
-            git.write_text('#!/bin/sh\n[ "$GIT_TERMINAL_PROMPT" = 0 ] || exit 91\n'
-                           'printf "attempt\\n" >> "$HOME/attempts"\n'
-                           '[ "$(wc -l < "$HOME/attempts")" -ge 2 ]\n')
             result = self.run_installer(home, env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((home / 'attempts').read_text().splitlines(), ['attempt', 'attempt'])
+            self.assertEqual((home / 'pulls').read_text().splitlines(), ['pull', 'pull'])
             self.assertEqual((source / 'sentinel').read_text(), 'local work')
+
+    def test_existing_checkout_switches_to_maintained_repo_before_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            source = home / '.agentsmon-src'
+            (source / '.git').mkdir(parents=True)
+            (source / 'agentsmon').mkdir()
+            (source / 'agentsmon/__init__.py').write_text('__version__ = "old"\n')
+            env = self.git_origin_stub(
+                home, origin='https://github.com/petrludwig-collab/AgentsMonitoring.git')
+            result = self.run_installer(home, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((home / 'origin').read_text().strip(), env['EXPECTED_REPO'])
+            self.assertEqual((home / 'pulls').read_text().splitlines(), ['pull'])
+            self.assertIn('Switching update source', result.stdout)
+
+    def test_dirty_checkout_is_not_switched_to_another_update_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            source = home / '.agentsmon-src'
+            (source / '.git').mkdir(parents=True)
+            (source / 'user-work.txt').write_text('keep this')
+            old_repo = 'https://github.com/petrludwig-collab/AgentsMonitoring.git'
+            env = self.git_origin_stub(home, origin=old_repo, dirty=True)
+            result = self.run_installer(home, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((home / 'origin').read_text().strip(), old_repo)
+            self.assertFalse((home / 'pulls').exists())
+            self.assertEqual((source / 'user-work.txt').read_text(), 'keep this')
+            self.assertIn('local changes', result.stderr)
+
+    def test_failed_switch_restores_previous_update_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            source = home / '.agentsmon-src'
+            (source / '.git').mkdir(parents=True)
+            (source / 'agentsmon').mkdir()
+            old_repo = 'https://github.com/petrludwig-collab/AgentsMonitoring.git'
+            env = self.git_origin_stub(home, origin=old_repo, fail_pull=True)
+            result = self.run_installer(home, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((home / 'origin').read_text().strip(), old_repo)
+            self.assertEqual((home / 'pulls').read_text().splitlines(), ['pull'] * 3)
 
     def test_failed_update_never_falls_back_over_existing_checkout(self):
         self.check_existing_install_is_preserved(git_checkout=True)
@@ -182,6 +253,18 @@ class CleanInstall(unittest.TestCase):
                 (source / '.git').mkdir()
             sentinel = source / 'user-work.txt'
             sentinel.write_text('uncommitted work')
+            if git_checkout:
+                env = self.git_origin_stub(
+                    home,
+                    origin='https://github.com/petrludwig-collab/AgentsMonitoring.git',
+                    dirty=True,
+                )
+                run = self.run_installer(home, env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(sentinel.read_text(), 'uncommitted work')
+                self.assertFalse((home / 'pulls').exists())
+                self.assertIn('local changes', run.stderr)
+                return
             bindir = home / 'bin'
             bindir.mkdir()
             for name, text in [('git', '#!/bin/sh\nprintf "attempt\\n" >> "$HOME/attempts"\nexit 1\n'),

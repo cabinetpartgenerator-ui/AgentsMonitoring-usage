@@ -29,9 +29,18 @@ class UpdateBytecode(unittest.TestCase):
             binary = home/'bin'
             binary.mkdir()
             git = binary/'git'
-            git.write_text(f'#!{sys.executable}\nimport os\nfrom pathlib import Path\n'
-                           f'p=Path({str(init)!r})\np.write_text(\'__version__ = "0.3.2"\\n\')\n'
-                           f'os.utime(p,ns=({original.st_atime_ns},{original.st_mtime_ns}))\n')
+            git.write_text(f'''#!{sys.executable}
+import os, sys
+from pathlib import Path
+if sys.argv[-3:-1] == ["remote", "get-url"]:
+    print("https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git")
+elif sys.argv[-2:] == ["pull", "--ff-only"]:
+    p = Path({str(init)!r})
+    p.write_text('__version__ = "0.3.2"\\n')
+    os.utime(p, ns=({original.st_atime_ns}, {original.st_mtime_ns}))
+else:
+    raise SystemExit(91)
+''')
             git.chmod(0o755)
             env = {'HOME':str(home),'PATH':f'{binary}:{Path(sys.executable).parent}:{os.defpath}'}
             installer = Path(__file__).resolve().parents[1]/'install.sh'

@@ -15,7 +15,7 @@ for arg in "$@"; do
 done
 cd "$PWD" 2>/dev/null || cd "$HOME" 2>/dev/null || cd /
 
-REPO="https://github.com/petrludwig-collab/AgentsMonitoring.git"
+REPO="https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git"
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 err() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -87,7 +87,7 @@ else
     }
     trap cleanup_archive EXIT
     trap 'exit 1' HUP INT TERM
-    url="https://codeload.github.com/petrludwig-collab/AgentsMonitoring/tar.gz/refs/heads/main"
+    url="https://codeload.github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage/tar.gz/refs/heads/main"
     curl -fsSL --retry 2 "$url" -o "$tmp/src.tgz" || return 1
     tar xzf "$tmp/src.tgz" -C "$tmp" || return 1
     dir="$(find "$tmp" -maxdepth 1 -type d -name 'AgentsMonitoring-*' | head -1)"
@@ -105,14 +105,29 @@ else
   )
   if [ -d "$SRC/.git" ]; then
     say "Updating $SRC"
-    # A failed update may mean local work or a divergent branch. Never replace it
-    # with an archive: preserve the checkout and let its owner resolve the error.
+    # Existing clones may still track the former upstream. Switch only clean
+    # checkouts; an unsuccessful fast-forward restores the original remote.
+    current_repo="$(GIT_TERMINAL_PROMPT=0 git -C "$SRC" remote get-url origin 2>/dev/null || true)"
+    [ -n "$current_repo" ] || err "Could not read the origin for $SRC; existing files preserved."
+    switched=0
+    if [ "$current_repo" != "$REPO" ]; then
+      changes="$(git -C "$SRC" status --porcelain --untracked-files=all 2>/dev/null)" || err "Could not check $SRC for local changes; existing files preserved."
+      [ -z "$changes" ] || err "$SRC has local changes; preserving them. Commit or stash them before switching update sources."
+      say "Switching update source from $current_repo to $REPO"
+      git -C "$SRC" remote set-url origin "$REPO" || err "Could not switch the origin for $SRC; existing files preserved."
+      switched=1
+    fi
     updated=0
     for n in 1 2 3; do
       if GIT_TERMINAL_PROMPT=0 git -C "$SRC" pull --ff-only; then updated=1; break; fi
       [ "$n" -eq 3 ] || { say "Update refused, retrying ($((n+1))/3)"; sleep 2; }
     done
-    [ "$updated" -eq 1 ] || err "Could not update $SRC after 3 attempts; existing files preserved. Check the git error and re-run this installer to try again."
+    if [ "$updated" -ne 1 ]; then
+      if [ "$switched" -eq 1 ]; then
+        git -C "$SRC" remote set-url origin "$current_repo" || err "Update failed and the original origin could not be restored; checkout is preserved at $SRC."
+      fi
+      err "Could not update $SRC after 3 attempts; existing files preserved. Check the git error and re-run this installer to try again."
+    fi
   elif is_archive_install; then
     fetch_tarball || err "Could not update the archive; previous files preserved. Re-run this installer to try again."
   elif [ -e "$SRC" ] || [ -L "$SRC" ]; then
