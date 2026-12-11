@@ -129,8 +129,12 @@ sessions just to test OS permissions.
 ### Install and verify
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/petrludwig-collab/AgentsMonitoring/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cabinetpartgenerator-ui/AgentsMonitoring-usage/main/install.sh | bash
 ```
+
+The maintained source and update repository is
+[`cabinetpartgenerator-ui/AgentsMonitoring-usage`](https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage).
+The package metadata continues to credit `petrludwig-collab` as the original author.
 
 If the installer had no controlling terminal (SSH without `-t`, `docker exec`,
 or automation), it finishes successfully without running setup. Run the wizard
@@ -150,6 +154,11 @@ for the current user. It does not require root.
 
 Git updates get three non-interactive attempts. If they all fail, the installer
 stops and preserves the checkout; check the git error and re-run to try again.
+When this installer is rerun over a clean Git checkout from the former upstream,
+it switches `origin` to `cabinetpartgenerator-ui/AgentsMonitoring-usage` and
+fast-forwards it. If local changes exist, it stops without changing the checkout;
+a failed source switch restores the previous origin. After migration,
+`agentsmon update` pulls from the maintained repository.
 Archive installations created by this installer carry an
 `.agentsmon-archive-install` marker. Re-run the installer to update them: it
 downloads and checks the new source beside the old directory, then replaces it
@@ -163,8 +172,8 @@ them aside explicitly before a fresh installation.
 …or from a clone:
 
 ```bash
-git clone https://github.com/petrludwig-collab/AgentsMonitoring.git
-cd AgentsMonitoring
+git clone https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git
+cd AgentsMonitoring-usage
 python3 -m agentsmon setup
 ```
 

@@ -108,10 +108,14 @@ class RetestRegressions(unittest.TestCase):
             bindir = home / 'fake-bin'
             bindir.mkdir()
             fake_git = bindir / 'git'
-            fake_git.write_text(f'#!{sys.executable}\nfrom pathlib import Path\n'
-                                f'Path({str(home / "pulled")!r}).touch()\n'
-                                f'Path({str(installer)!r}).write_text("# new installer\\n" * 1000 + '
-                                '"echo UNPARSED_NEW_TAIL\\nexit 73\\n")\n')
+            fake_git.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
+                                'if sys.argv[-3:-1] == ["remote", "get-url"]:\n'
+                                '    print("https://github.com/cabinetpartgenerator-ui/AgentsMonitoring-usage.git")\n'
+                                'elif sys.argv[-2:] == ["pull", "--ff-only"]:\n'
+                                f'    Path({str(home / "pulled")!r}).touch()\n'
+                                f'    Path({str(installer)!r}).write_text("# new installer\\n" * 1000 + '
+                                '"echo UNPARSED_NEW_TAIL\\nexit 73\\n")\n'
+                                'else:\n    raise SystemExit(91)\n')
             fake_git.chmod(0o755)
             env = {'HOME': tmp, 'PATH': f'{bindir}:{Path(sys.executable).parent}:{os.defpath}'}
             run = subprocess.run(['bash', str(installer), '--no-setup', '--no-pip'], cwd=home,
