@@ -209,21 +209,21 @@ agentsmon uninstall         # stop services, remove config + state (agents untou
 
 ## Remaining usage and reset times (0.4)
 
-The optional Usage column shows, for each Codex, Claude Code and Gemini CLI agent, how much of
-each limit window is **left** and **when it resets**, e.g. `5h 77% left · ↻ 2h 05m`.
-Add to `~/.config/agentsmon/config.json` and restart the dashboard:
+The Usage column is enabled by default for supported agents (Codex, Claude Code and Gemini CLI).
+Existing configs that recorded the old `"usage_plugin": null` default are upgraded automatically.
+To explicitly disable the column, set `"usage_plugin": false` in
+`~/.config/agentsmon/config.json`.
 
-```json
-{"usage_plugin": {"auto": true}}
-```
+- **Codex** – usage is read from the agent's own rollout file; the installed service also refreshes
+  signed-in Codex/Claude account limits with `agentsmon usage refresh` each minute.
+- **Claude Code** – session-specific limits can also be collected by setting
+  `"statusLine": {"type": "command", "command": "agentsmon usage claude-statusline"}`
+  in `~/.claude/settings.json` (subscription logins).
+- **Gemini CLI** – run `agentsmon usage gemini-refresh` periodically (e.g. every five minutes); it
+  uses Gemini CLI's cached Google login and stores only quota data.
 
-- **Codex** – nothing else to do; read from the session's own rollout file.
-- **Claude Code** – set `"statusLine": {"type": "command", "command": "agentsmon usage claude-statusline"}`
-  in `~/.claude/settings.json` (subscription logins only).
-- **Gemini CLI** – run `agentsmon usage gemini-refresh` from cron (e.g. `*/5 * * * *`); it uses
-  Gemini CLI's cached Google login and stores only the quota.
-
-The dashboard itself reads only local snapshots. Details: [docs/PLUGINS.md](docs/PLUGINS.md).
+The dashboard reads local snapshots only. Run `agentsmon service` after upgrading to refresh its
+launcher and restart it. Details: [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Plugins and clean core (0.3)
 
@@ -258,7 +258,7 @@ def collect(context, settings):
 Restart the dashboard after installing/changing the manifest. Plugins are trusted local
 code, run in bounded subprocesses; this is failure isolation, **not an OS security sandbox**.
 The API does not pass dashboard auth/config to plugins. See [API, actions, entry points and
-optional account-scoped Usage](docs/PLUGINS.md), and [migration/rollback](docs/MIGRATION-0.3.md).
+account-scoped Usage](docs/PLUGINS.md), and [migration/rollback](docs/MIGRATION-0.3.md).
 
 `agentsmon doctor` prints the package version, release identifier, content hash, clean/modified
 state and loaded plugin versions/errors. The footer shows `core v0.3.1 (clean)` or `modified`.
